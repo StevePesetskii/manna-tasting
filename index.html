@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manna tasting session</title>
-<meta name="claude:search" content="A mobile tasting sheet for a coffee menu. A beverage consultant scores each drink from 1 to 10, marks what to adjust (strength, milk, temperature, sweetness), records voice or text notes and sends all results as one file. Green and beige cards, like a cupping form.">
+<meta name="claude:search" content="A mobile tasting sheet for a coffee menu. A beverage consultant scores each drink from 1 to 10, marks what to adjust (strength, milk, temperature, volume), records voice or text notes and sends all results as one file. Green and beige cards, like a cupping form.">
 <meta name="theme-color" content="#0f3d2e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -51,6 +51,9 @@ header h1{font-size:clamp(28px,7vw,40px);line-height:1.05;letter-spacing:-.02em;
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
 .head{display:flex;align-items:center;gap:12px;width:100%;padding:14px 16px;background:none;border:0;text-align:left}
 .head b{font-size:18px;display:block;line-height:1.2}
+.ic{width:56px;height:56px;flex:none;display:block}
+.ic svg{width:100%;height:100%;display:block}
+.ic.gen{border-radius:50%;background:var(--soft)}
 .head small{color:var(--mute);font-size:13px}
 .chip{margin-left:auto;flex:none;border-radius:999px;padding:4px 12px;font-weight:800;font-size:15px;background:var(--soft);color:var(--g);white-space:nowrap}
 .chip.none{background:transparent;color:var(--mute);font-weight:600;border:1px dashed var(--line)}
@@ -89,14 +92,11 @@ textarea{min-height:84px;resize:vertical}
 .del{border:0;background:none;color:var(--mute);font-size:14px;min-height:40px;padding:0 6px}
 .row{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:14px}
 .ghost{border:1px solid var(--line);background:none;border-radius:10px;padding:8px 12px;font-size:14px;font-weight:600;min-height:40px}
-.add{display:flex;gap:8px;margin-top:4px}
-.add input{flex:1;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 12px;font-size:16px}
 </style>
 <main class="wrap">
-  <p class="sample" id="sampleNote">Sample menu for setup. The final drink list replaces it.</p>
+  <p class="sample" id="sampleNote">Sample menu for setup.</p>
+  <p class="sample">Fill in only what you want. Every field is optional, a try can be just a score or just a voice note.</p>
   <div class="list" id="list"></div>
-  <div class="lbl">Missing a drink?</div>
-  <form class="add" id="addForm"><input id="addName" placeholder="Drink name" autocomplete="off"><button class="ghost" type="submit">Add</button></form>
 </main>
 
 <style>
@@ -115,16 +115,65 @@ textarea{min-height:84px;resize:vertical}
 {
 const SAMPLE = false;
 const MENU = [
-  {name:'Hot Chocolate', cat:'No coffee', dials:['choc','milk','sweet','temp']},
-  {name:'Espresso Double', cat:'Coffee', dials:['strength','volume','temp']},
-  {name:'Cortado', cat:'Milk coffee', dials:['strength','milk','temp']},
-  {name:'Latte', cat:'Milk coffee', dials:['strength','milk','foam','temp']},
-  {name:'Mocca', cat:'Coffee and chocolate', dials:['strength','choc','milk','sweet','temp']},
-  {name:'Cappuccino', cat:'Milk coffee', dials:['strength','milk','foam','temp']},
-  {name:'Flat White', cat:'Milk coffee', dials:['strength','milk','foam','temp']},
-  {name:'Americano', cat:'Coffee', dials:['strength','volume','temp']},
-  {name:'Matcha (Latvian)', cat:'No coffee', dials:['matcha','milk','sweet','temp']}
+  {name:'Hot Chocolate', ing:'Chocolate powder', icon:'hotchoc', dials:['choc','volume','temp']},
+  {name:'Espresso Double', ing:'Coffee', icon:'espresso', dials:['strength','volume','temp']},
+  {name:'Cortado', ing:'Coffee · Milk powder', icon:'cortado', dials:['strength','milk','temp']},
+  {name:'Latte', ing:'Coffee · Milk powder', icon:'latte', dials:['strength','milk','foam','temp']},
+  {name:'Mocca', ing:'Coffee · Milk powder · Chocolate powder', icon:'mocca', dials:['strength','choc','milk','temp']},
+  {name:'Cappuccino', ing:'Coffee · Milk powder', icon:'cappuccino', dials:['strength','milk','foam','temp']},
+  {name:'Flat White', ing:'Coffee · Milk powder', icon:'flatwhite', dials:['strength','milk','foam','temp']},
+  {name:'Americano', ing:'Coffee', icon:'americano', dials:['strength','volume','temp']},
+  {name:'Matcha (Latvian)', ing:'Matcha powder', icon:'matcha', dials:['matcha','volume','temp']}
 ];
+const SH = '<ellipse cx="32" cy="59" rx="17" ry="2.6" fill="#000" opacity=".13"/>';
+const G = (id, a, b) => `<linearGradient id="${id}" x1="0" x2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+const GV = (id, stops) => `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">${stops.map(([o,c])=>`<stop offset="${o}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+const GLASS = 'fill="#ffffff" fill-opacity=".18" stroke="#9fb3aa" stroke-width="1.3"';
+const SHINE = (x1,y1,x2,y2) => `<path d="M${x1} ${y1} L${x2} ${y2}" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".75"/>`;
+const svg = (body) => `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+
+/* tall glass: latte, flat white */
+const tall = (id, layers, foamTop) => svg(`<defs><clipPath id="${id}c"><path d="M23.4 9 L40.6 9 L38.8 54.6 Q32 56.4 25.2 54.6 Z"/></clipPath>${GV(id+'f',[[0,'#ffffff'],[1,'#ece6dc']])}</defs>${SH}
+<g clip-path="url(#${id}c)">${layers}</g>
+<path d="M23.4 ${foamTop} Q23.4 ${foamTop-7} 32 ${foamTop-7.5} Q40.6 ${foamTop-7} 40.6 ${foamTop} Z" fill="url(#${id}f)"/>
+<path d="M22 8 L42 8 L40 56 Q32 58.4 24 56 Z" ${GLASS}/>${SHINE(26,14,25.4,50)}`);
+
+/* plastic cup: americano, cappuccino */
+const cup = (id, layers) => svg(`<defs><clipPath id="${id}c"><path d="M17.6 10.5 L46.4 10.5 L42.6 55 Q32 56.8 21.4 55 Z"/></clipPath></defs>${SH}
+<g clip-path="url(#${id}c)">${layers}</g>
+<path d="M16 9.5 L48 9.5 L44 56.5 Q32 58.6 20 56.5 Z" ${GLASS}/>
+<rect x="14.8" y="7.4" width="34.4" height="3.4" rx="1.6" fill="#f4f6f5" stroke="#9fb3aa" stroke-width="1.1"/>${SHINE(20.5,16,22.6,50)}`);
+
+/* glass mug with handle: espresso, hot chocolate */
+const mug = (id, top, h, body, extra='') => svg(`<defs><clipPath id="${id}c"><path d="M15.4 ${top} L44.6 ${top} L42.2 50.6 Q30 54.4 17.8 50.6 Z"/></clipPath></defs>${SH}
+<path d="M44 ${top+6} C54.5 ${top+5} 55 ${top+20} 43 ${top+20}" fill="none" stroke="#9fb3aa" stroke-width="3.2" stroke-linecap="round"/>
+<path d="M44 ${top+6} C54.5 ${top+5} 55 ${top+20} 43 ${top+20}" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" opacity=".6"/>
+<g clip-path="url(#${id}c)">${body}</g>${extra}
+<path d="M14 ${top-1} L46 ${top-1} L43.4 51.6 Q30 55.6 16.6 51.6 Z" ${GLASS}/>${SHINE(18.5,top+5,20.2,47)}`);
+
+/* ceramic cup: cortado, mocca */
+const cer = (id, surface, dots='') => svg(`<defs>${G(id+'b','#ffffff','#d9e2dd')}${G(id+'s',surface[0],surface[1])}</defs>
+<ellipse cx="31" cy="57" rx="24" ry="3.4" fill="#000" opacity=".12"/>
+<path d="M50 33 C60 31 60 46 46 46" fill="none" stroke="#cdd7d2" stroke-width="4" stroke-linecap="round"/>
+<path d="M10 28 L52 28 Q51 47 38 53 L24 53 Q11 47 10 28 Z" fill="url(#${id}b)" stroke="#b7c3bd" stroke-width="1.2"/>
+<ellipse cx="31" cy="28" rx="21" ry="5" fill="#f7f9f8" stroke="#b7c3bd" stroke-width="1.2"/>
+<ellipse cx="31" cy="28.6" rx="18.4" ry="3.6" fill="url(#${id}s)"/>${dots}
+<path d="M15 33 Q17 44 23 49" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".9"/>`);
+
+const ICONS = {
+  latte: tall('la', `<rect x="0" y="0" width="64" height="64" fill="#f6f1e8"/><rect x="0" y="26" width="64" height="13" fill="#a86f3f"/><rect x="0" y="24" width="64" height="3" fill="#cf9f6c"/><rect x="0" y="38" width="64" height="3" fill="#d8b791"/><rect x="0" y="14" width="64" height="10" fill="#fbf8f2"/>`, 10.5),
+  flatwhite: tall('fw', `<rect x="0" y="0" width="64" height="64" fill="#cfae86"/><rect x="0" y="14" width="64" height="6" fill="#efe4d3"/><rect x="0" y="20" width="64" height="10" fill="#c09a6e" opacity=".6"/>`, 10.5),
+  americano: cup('am', `<rect x="0" y="0" width="64" height="64" fill="#cdab80"/><rect x="0" y="10" width="64" height="7" fill="#3a2418"/><rect x="0" y="16.5" width="64" height="3" fill="#7a4f31" opacity=".7"/>`),
+  cappuccino: cup('ca', `<rect x="0" y="0" width="64" height="64" fill="#d9bd99"/><rect x="0" y="10" width="64" height="12" fill="#fbf8f3"/><rect x="0" y="21" width="64" height="4" fill="#e9dac4"/><ellipse cx="32" cy="11.5" rx="9" ry="2" fill="#b88a5c" opacity=".55"/>`),
+  espresso: mug('es', 26, 0, `<rect x="0" y="0" width="64" height="64" fill="#1f130c"/><rect x="0" y="25" width="64" height="7" fill="#c4863d"/><rect x="0" y="31" width="64" height="3" fill="#7a4520"/>`),
+  hotchoc: mug('hc', 24, 0, `<rect x="0" y="0" width="64" height="64" fill="#7b4a34"/><rect x="0" y="23" width="64" height="5" fill="#9a6247"/>`, `<path d="M24 26.5 Q30 23.5 36 26.5" stroke="#5f3626" stroke-width="1.4" fill="none" stroke-linecap="round"/>`),
+  cortado: cer('co', ['#d6a86f','#b98548'], `<path d="M23 28.6 Q31 25.8 38 28.8" stroke="#f3e3cc" stroke-width="1.4" fill="none" stroke-linecap="round"/>`),
+  mocca: cer('mo', ['#f3e6d4','#e2c9a8'], [[25,28],[29,27],[33,28.8],[36,27.6],[28,29.8],[31,28.2],[34,30]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="1.1" fill="#6b3f2a"/>`).join('')),
+  matcha: svg(`<defs><clipPath id="mac"><path d="M19.4 21 L44.6 21 L42.8 53.4 Q32 55.6 21.2 53.4 Z"/></clipPath></defs>${SH}
+<g clip-path="url(#mac)"><rect width="64" height="64" fill="#7fb73f"/><rect y="21" width="64" height="7" fill="#d9ecb8"/><rect y="27.5" width="64" height="2.5" fill="#a5cf6a"/></g>
+<path d="M19.4 22 Q19.4 15.6 32 15 Q44.6 15.6 44.6 22 Z" fill="#e6f2cf"/>
+<path d="M18 20 L46 20 L44 54.6 Q32 57 20 54.6 Z" ${GLASS}/>${SHINE(22,25,22.8,50)}`)
+};
 const DIALS = {strength:'Coffee strength',volume:'Cup volume',temp:'Temperature',milk:'Milk',foam:'Foam',sweet:'Sweetness',choc:'Chocolate',matcha:'Matcha strength'};
 const SELL = [['yes','Ready to sell'],['tweak','After tweaks'],['no','Not sellable']];
 const KEY = 'manna-tasting-v2';
@@ -134,11 +183,13 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const d0 = new Date();
 const today = d0.getFullYear()+'-'+String(d0.getMonth()+1).padStart(2,'0')+'-'+String(d0.getDate()).padStart(2,'0');
 const newTry = () => ({id:uid(), score:null, adj:{}, sell:'', notes:'', settings:'', voices:[]});
-const fresh = () => ({taster:'Armando Parker', date:today, drinks:[...MENU.map(m=>({id:uid(), ...m, tries:[newTry()], cur:0})), {id:'general', name:'Overall impressions', cat:'Whole menu, machine, cups', dials:[], general:true, tries:[newTry()], cur:0}]});
+const GENERAL = {id:'general', name:'Overall impressions', ing:'Whole menu, machine, cups', dials:[], general:true};
+const build = old => { const by = {}; (old && old.drinks || []).forEach(d => by[d.name] = d); return [...MENU, GENERAL].map(m => { const o = by[m.name]; return {...m, id: o ? o.id : (m.id || uid()), tries: o && o.tries && o.tries.length ? o.tries : [newTry()], cur: o ? Math.min(o.cur||0, o.tries.length-1) : 0} }) };
+const fresh = () => ({taster:'Armando Parker', date:today, drinks:build(null)});
 
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) } catch(e) {}
-if (!S || !Array.isArray(S.drinks)) S = fresh();
+if (!S || !Array.isArray(S.drinks)) S = fresh(); else S.drinks = build(S);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch(e) {} };
 
 /* audio storage */
@@ -157,8 +208,10 @@ const fmt = s => Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0');
 function cardHTML(d){
   const t = d.tries[d.cur] || d.tries[0];
   const sc = lastScore(d);
-  const chip = d.general ? '' : (sc ? `<span class="chip">${sc}/10</span>` : `<span class="chip none">Not rated</span>`);
-  let h = `<button class="head" data-a="toggle"><span><b>${esc(d.name)}</b><small>${esc(d.cat||'')}</small></span>${chip}</button><div class="body">`;
+  const touched = d.tries.some(x => x.notes || x.voices.length || x.sell || x.settings || Object.keys(x.adj).length);
+  const chip = d.general ? '' : (sc ? `<span class="chip">${sc}/10</span>` : touched ? `<span class="chip">Notes</span>` : `<span class="chip none">Not tasted</span>`);
+  const ic = ICONS[d.icon] ? `<span class="ic">${ICONS[d.icon]}</span>` : `<span class="ic gen"></span>`;
+  let h = `<button class="head" data-a="toggle">${ic}<span><b>${esc(d.name)}</b><small>${esc(d.ing||'')}</small></span>${chip}</button><div class="body">`;
   if (!d.general) {
     h += `<div class="tries">${d.tries.map((x,i)=>`<button class="tab${i===d.cur?' on':''}" data-a="tab" data-i="${i}">Try ${i+1}${x.score?' · '+x.score:''}</button>`).join('')}<button class="tab" data-a="newtry">+ Try after adjusting</button></div>`;
     h += `<div class="lbl">Score</div><div class="score">${[1,2,3,4,5,6,7,8,9,10].map(n=>`<button class="${t.score===n?'on':''}" data-a="score" data-n="${n}">${n}</button>`).join('')}</div>`;
@@ -196,8 +249,8 @@ function render(){
 
 function stats(){
   const ds = S.drinks.filter(d => !d.general);
-  const n = ds.filter(lastScore).length;
-  $('#count').textContent = n + ' of ' + ds.length + ' rated';
+  const n = ds.filter(d => d.tries.some(x => x.score || x.notes || x.voices.length || x.sell || Object.keys(x.adj).length)).length;
+  $('#count').textContent = n + ' of ' + ds.length + ' tasted';
   $('#bar').style.width = (ds.length ? n/ds.length*100 : 0) + '%';
 }
 
@@ -261,11 +314,6 @@ document.addEventListener('change', async e => {
   await addClip(d, d.tries[d.cur], file, 0); paint(d); invalidate();
 });
 $('#taster').addEventListener('input', e => { S.taster = e.target.value; save(); invalidate() });
-$('#addForm').addEventListener('submit', e => {
-  e.preventDefault(); const n = $('#addName').value.trim(); if (!n) return;
-  const d = {id:uid(), name:n, cat:'Added during tasting', dials:['strength','milk','foam','sweet','temp'], custom:true, tries:[newTry()], cur:0};
-  S.drinks.splice(S.drinks.length - 1, 0, d); open.add(d.id); $('#addName').value = ''; save(); render(); invalidate();
-});
 
 /* export */
 const msg = t => { $('#msg').textContent = t };
