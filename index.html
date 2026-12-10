@@ -41,7 +41,7 @@ header h1{font-size:clamp(28px,7vw,40px);line-height:1.05;letter-spacing:-.02em;
 </style>
 <header><div class="wrap">
   <h1>Menu tasting</h1>
-  <div class="meta"><label>Beverage Consultant <input id="taster" autocomplete="off"></label><span id="today"></span><span id="count"></span></div>
+  <div class="meta"><label>Beverage Consultant <input id="taster" autocomplete="name" placeholder="Your name"></label><span id="today"></span><span id="count"></span></div>
   <div class="prog"><i id="bar"></i></div>
   <div class="scale">Score for a vending kiosk, not a specialty bar. 5 = fine for vending, 7 = better than typical vending, 9 = café level.</div>
 </div></header>
@@ -108,12 +108,15 @@ textarea{min-height:84px;resize:vertical}
 </style>
 <div class="bar"><div class="wrap">
   <button class="ghost" id="copyBtn" type="button">Copy text</button>
+  <button class="ghost" id="newBtn" type="button" hidden>New tasting</button>
   <button class="main" id="sendBtn" type="button">Send results</button>
 </div><div class="msg" id="msg"></div></div>
 
 <script>
 {
 const SAMPLE = false;
+/* Google Sheet receiver (Apps Script web app). Empty = file sharing only. */
+const ENDPOINT = 'https://script.google.com/macros/s/AKfycbwRJilWBQ86BCmimwo6GzAe3aYWcrPwCDhK5MMAJhuUvCo8f3r1BbSMAirO08ma1V3c/exec';
 const MENU = [
   {name:'Hot Chocolate', ing:'Chocolate powder', icon:'hotchoc', dials:['choc','volume','temp']},
   {name:'Espresso Double', ing:'Coffee', icon:'espresso', dials:['strength','volume','temp']},
@@ -185,11 +188,12 @@ const today = d0.getFullYear()+'-'+String(d0.getMonth()+1).padStart(2,'0')+'-'+S
 const newTry = () => ({id:uid(), score:null, adj:{}, sell:'', notes:'', settings:'', voices:[]});
 const GENERAL = {id:'general', name:'Overall impressions', ing:'Whole menu, machine, cups', dials:[], general:true};
 const build = old => { const by = {}; (old && old.drinks || []).forEach(d => by[d.name] = d); return [...MENU, GENERAL].map(m => { const o = by[m.name]; return {...m, id: o ? o.id : (m.id || uid()), tries: o && o.tries && o.tries.length ? o.tries : [newTry()], cur: o ? Math.min(o.cur||0, o.tries.length-1) : 0} }) };
-const fresh = () => ({taster:'Armando Parker', date:today, drinks:build(null)});
+const fresh = () => ({sid:uid()+uid(), taster:'', date:today, drinks:build(null)});
 
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) } catch(e) {}
 if (!S || !Array.isArray(S.drinks)) S = fresh(); else S.drinks = build(S);
+if (!S.sid) S.sid = uid()+uid();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch(e) {} };
 
 /* audio storage */
@@ -353,26 +357,60 @@ async function buildReport(){
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manna tasting ${esc(S.date)} ${esc(S.taster)}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:0 auto;padding:16px;color:#12241c;background:#efe6d6}h1{color:#0f3d2e;margin:0 0 4px}section{background:#fff;border-radius:12px;padding:12px 16px;margin:12px 0}h2{font-size:18px;margin:0 0 6px}h2 span{color:#2f9e5b}p{margin:4px 0}.m{color:#888}audio{width:100%;margin-top:6px}</style></head><body><h1>Menu tasting</h1><p>${esc(S.date)} · Beverage Consultant: ${esc(S.taster)}</p>${rows}<script type="application/json" id="data">${data}<\/script></body></html>`;
 }
 
-let ready = null;
-function invalidate(){ if (ready) { ready = null; $('#sendBtn').textContent = 'Send results' } }
+let ready = null, sent = false;
+function invalidate(){ if (ready || sent) { ready = null; sent = false; $('#sendBtn').textContent = 'Send results' } }
+const has = t => t.score || t.notes || t.sell || Object.keys(t.adj).length || t.voices.length || t.settings;
+async function payload(){
+  const rows = [], voices = [];
+  for (const d of S.drinks) for (let i = 0; i < d.tries.length; i++) {
+    const t = d.tries[i]; if (!has(t)) continue;
+    rows.push({drink:d.name, tryNo:i+1, score:t.score, verdict:sellText(t.sell), adjust:adjText(d,t), settings:t.settings, notes:t.notes});
+    let n = 0;
+    for (const v of t.voices) { const b = await get(v.id).catch(()=>null); if (b) voices.push({drink:d.name, tryNo:i+1, n:++n, mime:b.type || v.mime || 'audio/mp4', b64:(await toData(b)).split(',')[1]}) }
+  }
+  return {session:S.sid, date:S.date, taster:(S.taster||'').trim(), rows, voices};
+}
+async function prepFile(){
+  const html = await buildReport();
+  const name = `Manna tasting ${S.date} ${(S.taster||'').replace(/[^\w ]+/g,'')}.html`.replace(/\s+/g,' ');
+  ready = new File([html], name, {type:'text/html'});
+}
 $('#sendBtn').addEventListener('click', async () => {
   const btn = $('#sendBtn');
-  if (R) R.mr.stop();
-  if (!ready) {
-    btn.disabled = true; btn.textContent = 'Preparing…';
+  if (ready) {
     try {
-      const html = await buildReport();
-      const name = `Manna tasting ${S.date} ${(S.taster||'').replace(/[^\w ]+/g,'')}.html`.replace(/\s+/g,' ');
-      ready = new File([html], name, {type:'text/html'});
-      btn.textContent = 'Tap to share file'; msg('File ready: ' + Math.max(1, Math.round(ready.size/1024)) + ' KB');
-    } catch(e) { btn.textContent = 'Send results'; msg('Could not build the file. Try Copy text.') }
-    btn.disabled = false; return;
+      if (navigator.canShare && navigator.canShare({files:[ready]})) { await navigator.share({files:[ready], title:'Manna tasting results', text: textSummary().slice(0, 900)}); msg('Shared.'); return }
+    } catch(e) { if (e.name === 'AbortError') return }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(ready); a.download = ready.name; document.body.appendChild(a); a.click(); a.remove();
+    msg('Downloaded. Send this file to Steve.'); return;
   }
-  try {
-    if (navigator.canShare && navigator.canShare({files:[ready]})) { await navigator.share({files:[ready], title:'Manna tasting results', text: textSummary().slice(0, 900)}); msg('Shared.'); return }
-  } catch(e) { if (e.name === 'AbortError') return }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(ready); a.download = ready.name; document.body.appendChild(a); a.click(); a.remove();
-  msg('Downloaded. Send this file to Steve.');
+  if (sent) { msg('Already sent. Change something to send an update.'); return }
+  if (R) { R.mr.stop(); msg('Recording stopped. Tap Send results again.'); return }
+  if (!(S.taster||'').trim()) { msg('Enter your name at the top first.'); $('#taster').focus(); window.scrollTo({top:0, behavior:'smooth'}); return }
+  if (!S.drinks.some(d => d.tries.some(has))) { msg('Nothing to send yet.'); return }
+  btn.disabled = true;
+  if (ENDPOINT && !ENDPOINT.startsWith('__')) {
+    btn.textContent = 'Sending…'; msg('');
+    try {
+      const r = await fetch(ENDPOINT, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(await payload())});
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'not saved');
+      sent = true; btn.textContent = 'Sent ✓'; btn.disabled = false;
+      msg('Saved. Thank you! If you change something, send again to update.');
+      $('#newBtn').hidden = false; return;
+    } catch(e) { msg('Could not reach the results sheet. Tap again to share a file instead.') }
+  }
+  try { await prepFile(); btn.textContent = 'Tap to share file'; if (!ENDPOINT || ENDPOINT.startsWith('__')) msg('File ready: ' + Math.max(1, Math.round(ready.size/1024)) + ' KB') }
+  catch(e) { btn.textContent = 'Send results'; msg('Could not build the file. Try Copy text.') }
+  btn.disabled = false;
+});
+$('#newBtn').addEventListener('click', e => {
+  const b = e.currentTarget;
+  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again: clear form'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'New tasting' }, 4000); return }
+  delete b.dataset.sure; b.textContent = 'New tasting'; b.hidden = true;
+  S.drinks.forEach(d => d.tries.forEach(t => t.voices.forEach(v => del(v.id).catch(()=>{}))));
+  S = fresh(); save(); open.clear(); ready = null; sent = false;
+  $('#sendBtn').textContent = 'Send results'; msg(''); render(); window.scrollTo({top:0});
 });
 $('#copyBtn').addEventListener('click', async () => {
   const t = textSummary();
